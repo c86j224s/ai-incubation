@@ -1,0 +1,6 @@
+build/
+coaster_tycoon
+*.o
+*.dSYM/
+*.blend1
+.DS_Store
