@@ -392,6 +392,9 @@ _asm_init:
     bl _guests_init
 
     mov x0, x19
+    bl _city_init
+
+    mov x0, x19
     bl _math_build_camera
 
     ldr x19, [sp, #16]
@@ -534,6 +537,8 @@ _asm_tick:
     bl _physics_init
     mov x0, x19
     bl _guests_init
+    mov x0, x19
+    bl _city_init
     ldr w2, [x19, #IN_KEYS]
     ldr s0, [x19, #IN_DT]
 15:
@@ -770,6 +775,21 @@ _asm_tick:
     mov w1, #3
     str w1, [x20, #ENG_TOOL]
 13:
+    tst w2, #KEY_4
+    b.eq 40f
+    mov w1, #4
+    str w1, [x20, #ENG_TOOL]
+40:
+    tst w2, #KEY_5
+    b.eq 41f
+    mov w1, #5
+    str w1, [x20, #ENG_TOOL]
+41:
+    tst w2, #KEY_6
+    b.eq 42f
+    mov w1, #6
+    str w1, [x20, #ENG_TOOL]
+42:
     mov x0, x19
     bl _math_build_camera
 
@@ -817,12 +837,17 @@ _asm_tick:
 
 .Lchk_t3:
     cmp w1, #3
-    b.ne .Lskip_tools
+    b.ne .Lchk_t456
     tst w2, #BTN_L_CLICK
     b.eq .Lskip_tools
     ldr w3, [x20, #ENG_NCTRL]
     cmp w3, #64
     b.ge .Lskip_tools
+    ldr w6, [x20, #ENG_CITY_MONEY]
+    cmp w6, #250
+    b.lt .Lskip_tools
+    sub w6, w6, #250
+    str w6, [x20, #ENG_CITY_MONEY]
     ADD_PAGE x4, x19, OFF_TRACK_CTRL
     lsl w5, w3, #6
     add x4, x4, w5, uxtw
@@ -842,6 +867,33 @@ _asm_tick:
     str w3, [x20, #ENG_NCTRL]
     mov x0, x19
     bl _physics_rebuild_track
+    mov x0, x19
+    bl _city_recompute_transit
+    b .Lskip_tools
+
+.Lchk_t456:
+    cmp w1, #4
+    b.lt .Lskip_tools
+    cmp w1, #6
+    b.gt .Lskip_tools
+    tst w2, #BTN_M
+    b.eq 43f
+    mov w3, #0                          // bulldoze on middle click
+    b 44f
+43:
+    tst w2, #BTN_L
+    b.eq .Lskip_tools
+    sub w3, w1, #3                      // zone 1=R, 2=C, 3=I
+    ldr w5, [x19, #IN_KEYS]
+    tst w5, #KEY_SHIFT
+    csel w3, wzr, w3, ne                // Shift+LMB = bulldoze
+44:
+    ldr s0, [x20, #ENG_RAY_X]
+    ldr s1, [x20, #ENG_RAY_Z]
+    fcvtzs w1, s0
+    fcvtzs w2, s1
+    mov x0, x19
+    bl _city_zone_tile
     b .Lskip_tools
 
 .Ltick_ride_cam:
@@ -899,6 +951,8 @@ _asm_tick:
     bl _physics_tick
     mov x0, x19
     bl _guests_tick
+    mov x0, x19
+    bl _city_tick
 8:
     ldp x19, x20, [sp, #16]
     ldp x29, x30, [sp], #32
@@ -934,6 +988,9 @@ _asm_render:
 
     mov x0, x19
     bl _render_scenery
+
+    mov x0, x19
+    bl _render_city
 
     mov x0, x19
     bl _render_guests

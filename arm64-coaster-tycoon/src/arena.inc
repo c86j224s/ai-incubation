@@ -17,6 +17,7 @@
 .equ OFF_TRACK_SEGS,   0x018000
 .equ OFF_TRAIN,        0x028000
 .equ OFF_GUESTS,       0x030000
+.equ OFF_CITY,         0x040000
 .equ OFF_TRIG_LUT,     0x050000
 .equ OFF_SCRATCH,      0x054000
 .equ OFF_FB,           0x100000
@@ -33,6 +34,18 @@
 .equ TILE_WATER,       2
 .equ TILE_QUEUE,       3
 .equ TILE_STATION,     4
+
+// City grid cell layout (48x48, stride 64, 8B/cell = 32KB at OFF_CITY)
+.equ CITY_ZONE,        0
+.equ CITY_LVL,         1
+.equ CITY_PROX,        2
+.equ CITY_NOISE,       3
+.equ CITY_GROWTH,      4
+.equ CITY_VAR,         6
+.equ ZONE_NONE,        0
+.equ ZONE_R,           1
+.equ ZONE_C,           2
+.equ ZONE_I,           3
 
 // Trig LUT sub-offsets (relative to OFF_TRIG_LUT)
 .equ LUT_SIN_F,        0x0000
@@ -69,6 +82,9 @@
 .equ KEY_SHIFT,        4096
 .equ KEY_F,            8192
 .equ KEY_TAB,          16384
+.equ KEY_4,            32768
+.equ KEY_5,            65536
+.equ KEY_6,            131072
 
 // Mouse button bitmasks
 .equ BTN_L,            1
@@ -122,6 +138,13 @@
 .equ ENG_RIDE_LYAW,    0x100
 .equ ENG_RIDE_LPITCH,  0x104
 .equ ENG_SAVED_CAM,    0x108
+.equ ENG_CITY_MONEY,   0x120
+.equ ENG_CITY_POP,     0x124
+.equ ENG_CITY_THRILL,  0x128
+.equ ENG_CITY_NAUSEA,  0x12C
+.equ ENG_CITY_HAPPY,   0x130
+.equ ENG_CITY_NEARMISS,0x134
+.equ ENG_CITY_TIMER,   0x138
 
 // Helper macros for Darwin GAS syntax
 .macro ADD_PAGE dst, base, page_off

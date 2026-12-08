@@ -38,6 +38,9 @@ static uint32_t poll_keys(const uint8_t *k) {
     if (k[SDL_SCANCODE_LSHIFT] || k[SDL_SCANCODE_RSHIFT]) m |= 4096;
     if (k[SDL_SCANCODE_F]) m |= 8192;
     if (k[SDL_SCANCODE_TAB]) m |= 16384;
+    if (k[SDL_SCANCODE_4]) m |= 32768;
+    if (k[SDL_SCANCODE_5]) m |= 65536;
+    if (k[SDL_SCANCODE_6]) m |= 131072;
     return m;
 }
 
@@ -114,22 +117,19 @@ int main(void) {
         asm_render(arena);
 
         SDL_UpdateTexture(tex, NULL, (uint8_t *)arena + OFF_FB, SCREEN_W * 4);
-        SDL_RenderClear(ren);
-        SDL_RenderCopy(ren, tex, NULL, NULL);
-        SDL_RenderPresent(ren);
-
+        SDL_RenderClear(ren); SDL_RenderCopy(ren, tex, NULL, NULL); SDL_RenderPresent(ren);
         fps_frames++; total_frames++;
         uint32_t ride_mode = *(uint32_t *)((uint8_t *)arena + 0x1F4);
         double elapsed_fps = (double)(t_now - t_fps) / (double)freq;
         if (elapsed_fps >= 0.5 || ride_mode != prev_mode) {
-            if (elapsed_fps >= 0.5) {
-                in->fps = (uint32_t)((double)fps_frames / elapsed_fps + 0.5);
-                fps_frames = 0; t_fps = t_now;
-            }
+            if (elapsed_fps >= 0.5) { in->fps = (uint32_t)((double)fps_frames / elapsed_fps + 0.5); fps_frames = 0; t_fps = t_now; }
             prev_mode = ride_mode;
-            char title[128];
-            snprintf(title, sizeof(title), "ARM64 Coaster Tycoon | %u FPS | %s",
-                in->fps, k_modes[ride_mode <= 5 ? ride_mode : 0]);
+            uint32_t *eu = (uint32_t *)((uint8_t *)arena + 0x100);
+            char title[160];
+            snprintf(title, sizeof(title),
+                "Coasterpolis | %u FPS | $%d | Pop %u | Thrill %u | Nausea %u | Happy %u | %s",
+                in->fps, (int32_t)eu[0x120/4], eu[0x124/4], eu[0x128/4], eu[0x12C/4], eu[0x130/4],
+                k_modes[ride_mode <= 5 ? ride_mode : 0]);
             SDL_SetWindowTitle(win, title);
         }
         if (max_frames && total_frames >= max_frames) running = 0;

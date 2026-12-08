@@ -119,16 +119,21 @@ k_cur_r_trk:    .float 0.75
 k_g_lod_iz:     .float 0.020
 k_g_min_spd:    .float 0.05
 
-// 3x5 bitmap digits 0..3 packed as 15 bits (row-major bit 14..0)
+// 3x5 bitmap digits 0..6 packed as 15 bits (row-major bit 14..0)
 k_digit_bits:
     .long 0x7B6F    // 0: 111 101 101 101 111
     .long 0x2497    // 1: 010 110 010 010 111
     .long 0x73E7    // 2: 111 001 111 100 111
     .long 0x739F    // 3: 111 001 111 001 111
+    .long 0x5BC9    // 4: 101 101 111 001 001
+    .long 0x79CF    // 5: 111 100 111 001 111
+    .long 0x79EF    // 6: 111 100 111 101 111
 k_tool_colors:
     .long 0xFF28A0D8, 0xFF28B878, 0xFFD87028, 0xFFD8B020
+    .long 0xFF2ECC71, 0xFF0EA5E9, 0xFFF59E0B
 k_cur_colors:
     .long 0xFFFFFFFF, 0xFF00F0FF, 0xFFFF8800, 0xFFFFEA00
+    .long 0xFF4ADE80, 0xFF38BDF8, 0xFFFBBF24
 
 .p2align 2
 // Station xform: O=(24.5, 1.0, 19.0), R=(1,0,0), U=(0,1,0), F=(0,0,1)
@@ -3976,25 +3981,25 @@ _render_hud_and_cursor:
 .Lhud_panel:
     ADD_PAGE x21, x19, OFF_FB
 
-    // Outer border (14, 14, 354, 42)
+    // Outer border (14, 14, 474, 42)
     mov x0, x21
     mov w1, #14
     mov w2, #14
-    mov w3, #354
+    mov w3, #474
     mov w4, #42
     LOAD_U32 w5, 0xFF4A5A70
     bl _render_fill_rect
 
-    // Inner panel (16, 16, 350, 38)
+    // Inner panel (16, 16, 470, 38)
     mov x0, x21
     mov w1, #16
     mov w2, #16
-    mov w3, #350
+    mov w3, #470
     mov w4, #38
     LOAD_U32 w5, 0xFF1A222E
     bl _render_fill_rect
 
-    // 4 Tool pills (0..3) at x = 22 + k*46, y = 23, w = 40, h = 24
+    // 7 Tool pills (0..6) at x = 22 + k*46, y = 23, w = 40, h = 24
     mov w22, #0
     ldr w23, [x20, #ENG_TOOL]
 .Lhud_pills:
@@ -4053,15 +4058,15 @@ _render_hud_and_cursor:
     b.lt .Lhud_g_row
 
     add w22, w22, #1
-    cmp w22, #4
+    cmp w22, #7
     b.lt .Lhud_pills
 
-    // Speed bar background (212, 23, 144, 10)
+    // Speed bar background (348, 20, 130, 7)
     mov x0, x21
-    mov w1, #212
-    mov w2, #23
-    mov w3, #144
-    mov w4, #10
+    mov w1, #348
+    mov w2, #20
+    mov w3, #130
+    mov w4, #7
     LOAD_U32 w5, 0xFF2C3646
     bl _render_fill_rect
 
@@ -4069,61 +4074,81 @@ _render_hud_and_cursor:
     ADD_PAGE x10, x19, OFF_TRAIN
     ldr w11, [x10, #0x04]
     lsr w3, w11, #13
-    cmp w3, #144
-    mov w12, #144
+    cmp w3, #130
+    mov w12, #130
     csel w3, w12, w3, gt
-    cbz w3, .Lhud_qbar
+    cbz w3, .Lhud_tbar
     mov x0, x21
-    mov w1, #212
-    mov w2, #23
-    mov w4, #10
+    mov w1, #348
+    mov w2, #20
+    mov w4, #7
     LOAD_U32 w5, 0xFF34D399
     bl _render_fill_rect
 
-.Lhud_qbar:
-    // Queue + Riding bar background (212, 37, 144, 10)
+.Lhud_tbar:
+    // Thrill (348, 30, 64) + Nausea (414, 30, 64) background
     mov x0, x21
-    mov w1, #212
-    mov w2, #37
-    mov w3, #144
-    mov w4, #10
+    mov w1, #348
+    mov w2, #30
+    mov w3, #130
+    mov w4, #7
     LOAD_U32 w5, 0xFF2C3646
     bl _render_fill_rect
 
-    // Queued (orange, up to 72px)
-    ldr w3, [x20, #ENG_G_QUEUED]
-    lsl w3, w3, #1
-    cmp w3, #72
-    mov w12, #72
-    csel w3, w12, w3, gt
-    cbz w3, .Lhud_rbar
+    ldr w3, [x20, #ENG_CITY_THRILL]
+    mov w12, #64
+    mul w3, w3, w12
+    mov w12, #100
+    udiv w3, w3, w12
+    cbz w3, .Lhud_nbar
     mov x0, x21
-    mov w1, #212
-    mov w2, #37
-    mov w4, #10
-    LOAD_U32 w5, 0xFFF59E0B
+    mov w1, #348
+    mov w2, #30
+    mov w4, #7
+    LOAD_U32 w5, 0xFFF43F5E
     bl _render_fill_rect
 
-.Lhud_rbar:
-    // Riding (cyan, up to 72px starting at x=284)
-    ldr w3, [x20, #ENG_G_RIDING]
-    mov w12, #3
+.Lhud_nbar:
+    ldr w3, [x20, #ENG_CITY_NAUSEA]
+    mov w12, #64
     mul w3, w3, w12
-    cmp w3, #72
-    mov w12, #72
-    csel w3, w12, w3, gt
+    mov w12, #100
+    udiv w3, w3, w12
+    cbz w3, .Lhud_hbar
+    mov x0, x21
+    mov w1, #414
+    mov w2, #30
+    mov w4, #7
+    LOAD_U32 w5, 0xFFA3E635
+    bl _render_fill_rect
+
+.Lhud_hbar:
+    // Happiness bar (348, 40, 130, 7)
+    mov x0, x21
+    mov w1, #348
+    mov w2, #40
+    mov w3, #130
+    mov w4, #7
+    LOAD_U32 w5, 0xFF2C3646
+    bl _render_fill_rect
+
+    ldr w3, [x20, #ENG_CITY_HAPPY]
+    mov w12, #130
+    mul w3, w3, w12
+    mov w12, #100
+    udiv w3, w3, w12
     cbz w3, .Lhud_ride_badge
     mov x0, x21
-    mov w1, #284
-    mov w2, #37
-    mov w4, #10
+    mov w1, #348
+    mov w2, #40
+    mov w4, #7
     LOAD_U32 w5, 0xFF38BDF8
     bl _render_fill_rect
 
 .Lhud_ride_badge:
-    // Ride Status Badge (x=376, y=14, w=86, h=42)
+    // Ride Status Badge (x=496, y=14, w=86, h=42)
     mov x0, x21
-    mov w1, #376
+    mov w1, #496
     mov w2, #14
     mov w3, #86
     mov w4, #42
@@ -4131,7 +4156,7 @@ _render_hud_and_cursor:
     bl _render_fill_rect
 
     mov x0, x21
-    mov w1, #378
+    mov w1, #498
     mov w2, #16
     mov w3, #82
     mov w4, #38
@@ -4145,7 +4170,7 @@ _render_hud_and_cursor:
     add x12, x12, k_ride_pill_cols@PAGEOFF
     ldr w5, [x12, w22, uxtw #2]
     mov x0, x21
-    mov w1, #384
+    mov w1, #504
     mov w2, #23
     mov w3, #70
     mov w4, #24
@@ -4155,22 +4180,22 @@ _render_hud_and_cursor:
     add x12, x12, k_ride_glyphs@PAGEOFF
     cbnz w22, .Lhud_rb_active
 
-    // Mode 0: centered 'F' glyph at (416, 30)
+    // Mode 0: centered 'F' glyph at (536, 30)
     ldr w24, [x12, #0]
-    mov w14, #416
+    mov w14, #536
     mov w15, #30
     bl .Lhud_draw_glyph
     b .Lhud_done
 
 .Lhud_rb_active:
-    // Mode 1..5: 'R' glyph at (409, 30) + ride digit '1'..'5' at (423, 30)
+    // Mode 1..5: 'R' glyph at (529, 30) + ride digit '1'..'5' at (543, 30)
     ldr w24, [x12, #4]                  // 'R'
-    mov w14, #409
+    mov w14, #529
     mov w15, #30
     bl .Lhud_draw_glyph
     add w0, w22, #1
     ldr w24, [x12, w0, uxtw #2]         // '1'..'5'
-    mov w14, #423
+    mov w14, #543
     mov w15, #30
     bl .Lhud_draw_glyph
     b .Lhud_done
@@ -5576,6 +5601,69 @@ _render_shadows:
     add w22, w22, #1
     cmp w22, #GUEST_COUNT
     b.lt .Lrs_guest_loop
+
+    // 12) City building rooftop shadows (levels 1..3)
+    ADD_PAGE x21, x19, OFF_CITY
+    ADD_PAGE x22, x19, OFF_TERRAIN_H
+    adrp x27, k_city_sh_consts@PAGE
+    add x27, x27, k_city_sh_consts@PAGEOFF
+    ldr s8, [x27, #0]                   // 0.5
+    ldr s9, [x27, #4]                   // 0.38
+    mov w23, #1                         // gz = 1..46
+.Lrs_city_z:
+    mov w24, #1                         // gx = 1..46
+.Lrs_city_x:
+    lsl w0, w23, #6
+    add w0, w0, w24
+    add x1, x21, w0, uxtw #3
+    ldrb w2, [x1, #CITY_LVL]
+    cmp w2, #2
+    b.lt .Lrs_city_next                 // cast tall rooftop shadows for level 2..3 towers
+
+    ldr s0, [x22, w0, uxtw #2]          // hy
+    ldr s1, [x27, #8]                   // 1.45 (lvl 1)
+    ldr s2, [x27, #12]                  // 3.50 (lvl 2)
+    ldr s3, [x27, #16]                  // 6.80 (lvl 3)
+    cmp w2, #2
+    fcsel s1, s2, s1, eq
+    cmp w2, #3
+    fcsel s1, s3, s1, eq
+    fadd s1, s0, s1                     // top_y
+
+    scvtf s2, w24
+    fadd s2, s2, s8                     // cx
+    scvtf s3, w23
+    fadd s3, s3, s8                     // cz
+
+    fsub s4, s2, s9
+    fadd s5, s2, s9
+    fsub s6, s3, s9
+    fadd s7, s3, s9
+
+    str s4, [sp, #32 + 0]
+    str s1, [sp, #32 + 4]
+    str s6, [sp, #32 + 8]
+    str s5, [sp, #32 + 12]
+    str s1, [sp, #32 + 16]
+    str s6, [sp, #32 + 20]
+    str s5, [sp, #32 + 24]
+    str s1, [sp, #32 + 28]
+    str s7, [sp, #32 + 32]
+    str s4, [sp, #32 + 36]
+    str s1, [sp, #32 + 40]
+    str s7, [sp, #32 + 44]
+
+    mov x0, x19
+    add x1, sp, #32
+    bl _render_shadow_quad
+
+.Lrs_city_next:
+    add w24, w24, #1
+    cmp w24, #46
+    b.le .Lrs_city_x
+    add w23, w23, #1
+    cmp w23, #46
+    b.le .Lrs_city_z
 
 .Lrs_done:
     ldp d12, d13, [sp, #16]
@@ -7077,4 +7165,278 @@ _render_postprocess:
     ldp x21, x22, [sp, #32]
     ldp x19, x20, [sp, #16]
     ldp x29, x30, [sp], #80
+    ret
+
+// ===========================================================================
+// COASTERPOLIS: 3D Procedural City Buildings & Shadow Constants
+// ===========================================================================
+.section __TEXT,__const
+.p2align 4
+k_city_sh_consts:
+    .float 0.5, 0.38, 1.45, 3.50, 6.80, -3.0, 2.0, 0.0
+
+.p2align 4
+k_city_lot_cols:
+    .long 0xFF64748B, 0xFF2ECC71, 0xFF38BDF8, 0xFFF59E0B
+k_city_r_cols:
+    .long 0xFFF5EBDC, 0xFFD97757, 0xFF7FA98E, 0xFFE6C27A
+    .long 0xFF8B3A2E, 0xFF475569, 0xFF3F624D, 0xFFB45309
+k_city_c_cols:
+    .long 0xFF3B82F6, 0xFF06B6D4, 0xFF6366F1, 0xFF64748B
+    .long 0xFFE0F2FE, 0xFFA5F3FC, 0xFFBAE6FD, 0xFFF8FAFC
+k_city_i_cols:
+    .long 0xFF94A3B8, 0xFF475569, 0xFFB45309, 0xFF78716C
+    .long 0xFFFBBF24
+
+// Dim table per (zone 1..3, lvl 1..3):
+// hx_main, hy_main, hx_top, hy_top
+.p2align 4
+k_city_dims:
+    // R (zone 1)
+    .float 0.34, 0.68, 0.37, 0.10       // R lvl 1
+    .float 0.36, 1.55, 0.25, 0.38       // R lvl 2
+    .float 0.38, 2.70, 0.26, 0.52       // R lvl 3
+    // C (zone 2)
+    .float 0.36, 0.78, 0.39, 0.12       // C lvl 1
+    .float 0.38, 1.80, 0.28, 0.48       // C lvl 2
+    .float 0.40, 3.30, 0.27, 0.85       // C lvl 3
+    // I (zone 3)
+    .float 0.37, 0.72, 0.18, 0.18       // I lvl 1
+    .float 0.38, 1.65, 0.40, 0.14       // I lvl 2
+    .float 0.39, 2.90, 0.24, 0.65       // I lvl 3
+
+.p2align 4
+k_city_pad_dims:
+    .float 0.44, 0.05, 0.04, 0.46, 0.06, 0.05, 0.08, 0.70
+
+.text
+.p2align 2
+
+// ---------------------------------------------------------------------------
+// Internal: _render_city_box(arena [x0], cx [s0], cy [s1], cz [s2], hx [s3], hy [s4], hz [s5], col [w1])
+// ---------------------------------------------------------------------------
+_render_city_box:
+    stp x29, x30, [sp, #-64]!
+    mov x29, sp
+    // [sp, #16..#63] = BoxParams (48B)
+    str s0,  [sp, #16 + 0]
+    str s1,  [sp, #16 + 4]
+    str s2,  [sp, #16 + 8]
+    str s3,  [sp, #16 + 12]
+    str wzr, [sp, #16 + 16]
+    str wzr, [sp, #16 + 20]
+    str wzr, [sp, #16 + 24]
+    str s4,  [sp, #16 + 28]
+    str wzr, [sp, #16 + 32]
+    str wzr, [sp, #16 + 36]
+    str wzr, [sp, #16 + 40]
+    str s5,  [sp, #16 + 44]
+
+    mov w2, w1
+    add x1, sp, #16
+    bl _render_draw_box
+    ldp x29, x30, [sp], #64
+    ret
+
+// ---------------------------------------------------------------------------
+// void _render_city(void *arena [x0])
+// Renders all zoned R/C/I lots and multi-part architectural buildings
+// ---------------------------------------------------------------------------
+.global _render_city
+_render_city:
+    stp x29, x30, [sp, #-112]!
+    mov x29, sp
+    stp x19, x20, [sp, #16]
+    stp x21, x22, [sp, #32]
+    stp x23, x24, [sp, #48]
+    stp x25, x26, [sp, #64]
+    stp x27, x28, [sp, #80]
+    stp d8, d9, [sp, #96]
+    sub sp, sp, #48
+    stp d10, d11, [sp, #0]
+    stp d12, d13, [sp, #16]
+    stp d14, d15, [sp, #32]
+
+    mov x19, x0
+    ADD_PAGE x20, x19, OFF_CITY
+    add x21, x19, #OFF_ENGINE
+    add x21, x21, #ENG_VIEW_MAT
+
+    adrp x27, k_city_sh_consts@PAGE
+    add x27, x27, k_city_sh_consts@PAGEOFF
+    adrp x28, k_city_pad_dims@PAGE
+    add x28, x28, k_city_pad_dims@PAGEOFF
+
+    mov w22, #1                         // gz = 1..46
+.Lrcy_z:
+    mov w23, #1                         // gx = 1..46
+.Lrcy_x:
+    lsl w0, w22, #6
+    add w0, w0, w23
+    add x1, x20, w0, uxtw #3
+    ldrb w24, [x1, #CITY_ZONE]
+    cbz w24, .Lrcy_next
+    ldrb w25, [x1, #CITY_LVL]
+    ldrb w26, [x1, #CITY_VAR]
+    and w26, w26, #3
+
+    ldr s11, [x27, #0]                  // 0.5
+    scvtf s8, w23
+    fadd s8, s8, s11                    // cx
+    scvtf s9, w22
+    fadd s9, s9, s11                    // cz
+
+    mov x0, x19
+    fmov s0, s8
+    fmov s1, s9
+    bl _math_terrain_height
+    fmov s10, s0                        // hy
+
+    // Quick near-plane reject: vz = row2 . (cx, hy + 2.0, cz, 1.0)
+    ldr s0, [x27, #24]                  // 2.0
+    fadd s0, s10, s0
+    ldp s1, s2, [x21, #32]
+    ldp s3, s4, [x21, #40]
+    fmul s5, s1, s8
+    fmadd s5, s2, s0, s5
+    fmadd s5, s3, s9, s5
+    fadd s5, s5, s4
+    ldr s6, [x27, #20]                  // -3.0
+    fcmp s5, s6
+    b.lt .Lrcy_next
+
+    // 1) Draw lot base pad
+    adrp x2, k_city_lot_cols@PAGE
+    add x2, x2, k_city_lot_cols@PAGEOFF
+    cbz w25, .Lrcy_empty_pad
+
+    ldr w1, [x2, #0]                    // concrete plinth 0xFF64748B
+    ldr s3, [x28, #12]                  // 0.46
+    ldr s4, [x28, #16]                  // 0.06
+    ldr s0, [x28, #20]                  // 0.05
+    b 1f
+.Lrcy_empty_pad:
+    ldr w1, [x2, w24, uxtw #2]          // vibrant zone color
+    ldr s3, [x28, #0]                   // 0.44
+    ldr s4, [x28, #4]                   // 0.05
+    ldr s0, [x28, #8]                   // 0.04
+1:
+    fadd s1, s10, s0                    // cy = hy + lift
+    mov x0, x19
+    fmov s0, s8
+    fmov s2, s9
+    fmov s5, s3
+    bl _render_city_box
+
+    cbz w25, .Lrcy_next
+
+    // 2) Draw main building body & upper crown/tier from k_city_dims[(zone-1)*3 + (lvl-1)]
+    sub w0, w24, #1
+    mov w1, #3
+    mul w0, w0, w1
+    sub w1, w25, #1
+    add w0, w0, w1
+    lsl w0, w0, #4                      // * 16B
+    adrp x2, k_city_dims@PAGE
+    add x2, x2, k_city_dims@PAGEOFF
+    add x2, x2, w0, uxtw
+    ldr s12, [x2, #0]                   // hx_main
+    ldr s13, [x2, #4]                   // hy_main
+    ldr s14, [x2, #8]                   // hx_top
+    ldr s15, [x2, #12]                  // hy_top
+
+    // Pick body & crown colors by zone (1=R, 2=C, 3=I) & variant (0..3)
+    cmp w24, #ZONE_R
+    b.ne .Lrcy_col_c
+    adrp x3, k_city_r_cols@PAGE
+    add x3, x3, k_city_r_cols@PAGEOFF
+    ldr w1, [x3, w26, uxtw #2]
+    add w4, w26, #4
+    ldr w2, [x3, w4, uxtw #2]
+    b .Lrcy_draw_bldg
+.Lrcy_col_c:
+    cmp w24, #ZONE_C
+    b.ne .Lrcy_col_i
+    adrp x3, k_city_c_cols@PAGE
+    add x3, x3, k_city_c_cols@PAGEOFF
+    ldr w1, [x3, w26, uxtw #2]
+    add w4, w26, #4
+    ldr w2, [x3, w4, uxtw #2]
+    b .Lrcy_draw_bldg
+.Lrcy_col_i:
+    adrp x3, k_city_i_cols@PAGE
+    add x3, x3, k_city_i_cols@PAGEOFF
+    ldr w1, [x3, w26, uxtw #2]
+    ldr w2, [x3, #16]                   // amber accent
+
+.Lrcy_draw_bldg:
+    str w2, [sp, #-16]!
+
+    // Main body center y = hy + 0.05 + hy_main
+    ldr s0, [x28, #20]                  // 0.05
+    fadd s1, s10, s0
+    fadd s1, s1, s13
+    mov x0, x19
+    fmov s0, s8
+    fmov s2, s9
+    fmov s3, s12
+    fmov s4, s13
+    fmov s5, s12
+    bl _render_city_box
+
+    // Upper tier / roof crown center y = hy + 0.05 + 2*hy_main + hy_top
+    ldr w1, [sp], #16
+    ldr s0, [x28, #20]                  // 0.05
+    fadd s1, s10, s0
+    fadd s1, s1, s13
+    fadd s1, s1, s13
+    fadd s1, s1, s15
+    mov x0, x19
+    fmov s0, s8
+    fmov s2, s9
+    fmov s3, s14
+    fmov s4, s15
+    fmov s5, s14
+    bl _render_city_box
+
+    // Commercial Level 3 gleaming spire
+    cmp w24, #ZONE_C
+    b.ne .Lrcy_next
+    cmp w25, #3
+    b.ne .Lrcy_next
+    ldr s0, [x28, #20]                  // 0.05
+    fadd s1, s10, s0
+    fadd s1, s1, s13
+    fadd s1, s1, s13
+    fadd s1, s1, s15
+    fadd s1, s1, s15
+    ldr s4, [x28, #28]                  // 0.70 half spire height
+    fadd s1, s1, s4
+    ldr s3, [x28, #24]                  // 0.08 spire width
+    fmov s5, s3
+    mov x0, x19
+    fmov s0, s8
+    fmov s2, s9
+    LOAD_U32 w1, 0xFFF8FAFC
+    bl _render_city_box
+
+.Lrcy_next:
+    add w23, w23, #1
+    cmp w23, #46
+    b.le .Lrcy_x
+    add w22, w22, #1
+    cmp w22, #46
+    b.le .Lrcy_z
+
+    ldp d14, d15, [sp, #32]
+    ldp d12, d13, [sp, #16]
+    ldp d10, d11, [sp, #0]
+    add sp, sp, #48
+    ldp d8, d9, [sp, #96]
+    ldp x27, x28, [sp, #80]
+    ldp x25, x26, [sp, #64]
+    ldp x23, x24, [sp, #48]
+    ldp x21, x22, [sp, #32]
+    ldp x19, x20, [sp, #16]
+    ldp x29, x30, [sp], #112
     ret

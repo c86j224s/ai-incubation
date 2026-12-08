@@ -8,7 +8,7 @@ ASFLAGS := -g -arch arm64 -Isrc
 
 TARGET  := coaster_tycoon
 C_SRCS  := src/platform_sdl.c
-S_SRCS  := src/main.s src/math3d.s src/render3d.s src/physics.s src/guests.s src/assets_data.s
+S_SRCS  := src/main.s src/math3d.s src/render3d.s src/physics.s src/guests.s src/city.s src/assets_data.s
 
 C_OBJS  := $(patsubst src/%.c,build/%.o,$(C_SRCS))
 S_OBJS  := $(patsubst src/%.s,build/%.o,$(S_SRCS))
