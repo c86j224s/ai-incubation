@@ -94,6 +94,8 @@ _reset_camera:
     str wzr, [x1, #ENG_PREV_TAB]
     str wzr, [x1, #ENG_RIDE_LYAW]
     str wzr, [x1, #ENG_RIDE_LPITCH]
+    mov w2, #-1
+    str w2, [x1, #ENG_UI_HOVER]
     ret
 
 // ---------------------------------------------------------------------------
@@ -499,9 +501,10 @@ _apply_terrain_brush:
 // ---------------------------------------------------------------------------
 .global _asm_tick
 _asm_tick:
-    stp x29, x30, [sp, #-32]!
+    stp x29, x30, [sp, #-48]!
     mov x29, sp
     stp x19, x20, [sp, #16]
+    stp x21, x22, [sp, #32]
 
     mov x19, x0
     add x20, x19, #OFF_ENGINE
@@ -510,6 +513,37 @@ _asm_tick:
     ldr w1, [x20, #ENG_TICKS]
     add w1, w1, #1
     str w1, [x20, #ENG_TICKS]
+
+    // Hit-test bottom Icon UI dock: [168, 856) x [696, 760), 12 buttons at x=180+i*56, y=704, 48x48
+    mov w21, #0                         // ui_captured = 0
+    mov w22, #-1                        // ui_hover = -1
+    ldr w3, [x19, #IN_MX]
+    ldr w4, [x19, #IN_MY]
+    cmp w3, #168
+    b.lt .Lui_store_hover
+    cmp w3, #856
+    b.ge .Lui_store_hover
+    cmp w4, #696
+    b.lt .Lui_store_hover
+    cmp w4, #760
+    b.ge .Lui_store_hover
+    mov w21, #1
+    cmp w3, #180
+    b.lt .Lui_store_hover
+    cmp w4, #704
+    b.lt .Lui_store_hover
+    cmp w4, #752
+    b.ge .Lui_store_hover
+    sub w5, w3, #180
+    mov w6, #56
+    udiv w7, w5, w6
+    cmp w7, #12
+    b.ge .Lui_store_hover
+    msub w8, w7, w6, w5
+    cmp w8, #48
+    csel w22, w7, w22, lt
+.Lui_store_hover:
+    str w22, [x20, #ENG_UI_HOVER]
 
     // Read input state
     ldr w2, [x19, #IN_KEYS]             // keys
@@ -529,6 +563,7 @@ _asm_tick:
     // R key resets camera, terrain, physics, and guests
     tst w2, #KEY_R
     b.eq 15f
+.Ldo_reset:
     mov x0, x19
     bl _reset_camera
     mov x0, x19
@@ -539,8 +574,10 @@ _asm_tick:
     bl _guests_init
     mov x0, x19
     bl _city_init
+    str w22, [x20, #ENG_UI_HOVER]
     ldr w2, [x19, #IN_KEYS]
     ldr s0, [x19, #IN_DT]
+    b .Lbranch_cam_mode
 15:
     // Rising-edge KEY_F: Board nearest ride / Disembark back to Free Cam
     tst w2, #KEY_F
@@ -550,6 +587,7 @@ _asm_tick:
     cbz w1, .Lchk_tab
     cbnz w4, .Lchk_tab
 
+.Ltoggle_board_ride:
     ldr w4, [x20, #ENG_RIDE_MODE]
     cbz w4, .Lboard_ride
     // Disembark -> restore saved camera
@@ -561,7 +599,7 @@ _asm_tick:
     stp s1, s2, [x20, #ENG_CAM_TZ]
     ldp s1, s2, [x1, #16]
     stp s1, s2, [x20, #ENG_CAM_PITCH]
-    b .Lchk_tab
+    b .Lbranch_cam_mode
 
 .Lboard_ride:
     // Save Free Cam (24B) -> ENG_SAVED_CAM
@@ -607,6 +645,7 @@ _asm_tick:
     cmp w6, #4
     b.lt 18b
     str w4, [x20, #ENG_RIDE_MODE]
+    b .Lbranch_cam_mode
 
 .Lchk_tab:
     // Rising-edge KEY_TAB: Enter Coaster (if Free) or cycle rides 1..5
@@ -614,9 +653,10 @@ _asm_tick:
     cset w1, ne
     ldr w4, [x20, #ENG_PREV_TAB]
     str w1, [x20, #ENG_PREV_TAB]
-    cbz w1, .Lbranch_cam_mode
-    cbnz w4, .Lbranch_cam_mode
+    cbz w1, .Lui_dock_click
+    cbnz w4, .Lui_dock_click
 
+.Lcycle_next_ride:
     ldr w4, [x20, #ENG_RIDE_MODE]
     cbnz w4, 20f
     add x1, x20, #ENG_SAVED_CAM
@@ -637,6 +677,42 @@ _asm_tick:
     str w4, [x20, #ENG_RIDE_MODE]
     str wzr, [x20, #ENG_RIDE_LYAW]
     str wzr, [x20, #ENG_RIDE_LPITCH]
+    b .Lbranch_cam_mode
+
+.Lui_dock_click:
+    cmp w22, #0
+    b.lt .Lbranch_cam_mode
+    ldr w5, [x19, #IN_MBTN]
+    tst w5, #BTN_L_CLICK
+    b.eq .Lbranch_cam_mode
+    cmp w22, #7
+    b.gt .Lui_action_btn
+    str w22, [x20, #ENG_TOOL]
+    ldr w4, [x20, #ENG_RIDE_MODE]
+    cbz w4, .Lbranch_cam_mode
+    str wzr, [x20, #ENG_RIDE_MODE]
+    add x1, x20, #ENG_SAVED_CAM
+    ldp s1, s2, [x1, #0]
+    stp s1, s2, [x20, #ENG_CAM_TX]
+    ldp s1, s2, [x1, #8]
+    stp s1, s2, [x20, #ENG_CAM_TZ]
+    ldp s1, s2, [x1, #16]
+    stp s1, s2, [x20, #ENG_CAM_PITCH]
+    b .Lbranch_cam_mode
+.Lui_action_btn:
+    cmp w22, #8
+    b.eq .Ltoggle_board_ride
+    cmp w22, #9
+    b.eq .Lcycle_next_ride
+    cmp w22, #10
+    b.ne .Lui_chk_reset
+    ldr w5, [x20, #ENG_PAUSED]
+    eor w5, w5, #1
+    str w5, [x20, #ENG_PAUSED]
+    b .Lbranch_cam_mode
+.Lui_chk_reset:
+    cmp w22, #11
+    b.eq .Ldo_reset
 
 .Lbranch_cam_mode:
     ldr w4, [x20, #ENG_RIDE_MODE]
@@ -714,7 +790,8 @@ _asm_tick:
     b.eq 6f
     fadd s7, s7, s17
 6:
-    // Mouse drag orbit: RMB always, or LMB when tool == 0
+    // Mouse drag orbit: RMB always, or LMB when tool == 0 (skipped if UI captured)
+    cbnz w21, .Lskip_orbit
     ldr w4, [x19, #IN_MBTN]
     tst w4, #BTN_R
     b.ne .Ldo_orbit
@@ -793,7 +870,11 @@ _asm_tick:
     mov x0, x19
     bl _math_build_camera
 
-    // Raycast mouse cursor onto terrain
+    // Raycast mouse cursor onto terrain (skipped if UI captured)
+    cbz w21, 7f
+    str wzr, [x20, #ENG_RAY_VALID]
+    b .Lskip_tools
+7:
     mov x0, x19
     ldr w1, [x19, #IN_MX]
     ldr w2, [x19, #IN_MY]
@@ -875,7 +956,7 @@ _asm_tick:
     cmp w1, #4
     b.lt .Lskip_tools
     cmp w1, #6
-    b.gt .Lskip_tools
+    b.gt .Lchk_t7
     tst w2, #BTN_M
     b.eq 43f
     mov w3, #0                          // bulldoze on middle click
@@ -896,6 +977,14 @@ _asm_tick:
     bl _city_zone_tile
     b .Lskip_tools
 
+.Lchk_t7:
+    cmp w1, #7
+    b.ne .Lskip_tools
+    tst w2, #BTN_L
+    b.eq .Lskip_tools
+    mov w3, #0
+    b 44b
+
 .Ltick_ride_cam:
     // Rider Head-Look: Q/E yaw, LMB/RMB drag yaw+pitch, W recenter
     ldr s1, [x20, #ENG_RIDE_LYAW]
@@ -913,6 +1002,7 @@ _asm_tick:
     b.eq 31f
     fadd s1, s1, s3
 31:
+    cbnz w21, 32f
     ldr w4, [x19, #IN_MBTN]
     tst w4, #3
     b.eq 32f
@@ -954,8 +1044,9 @@ _asm_tick:
     mov x0, x19
     bl _city_tick
 8:
+    ldp x21, x22, [sp, #32]
     ldp x19, x20, [sp, #16]
-    ldp x29, x30, [sp], #32
+    ldp x29, x30, [sp], #48
     ret
 
 // ---------------------------------------------------------------------------

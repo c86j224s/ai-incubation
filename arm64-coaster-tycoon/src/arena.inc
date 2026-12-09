@@ -145,6 +145,7 @@
 .equ ENG_CITY_HAPPY,   0x130
 .equ ENG_CITY_NEARMISS,0x134
 .equ ENG_CITY_TIMER,   0x138
+.equ ENG_UI_HOVER,     0x13C
 
 // Helper macros for Darwin GAS syntax
 .macro ADD_PAGE dst, base, page_off

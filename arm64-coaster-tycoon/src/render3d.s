@@ -133,7 +133,7 @@ k_tool_colors:
     .long 0xFF2ECC71, 0xFF0EA5E9, 0xFFF59E0B
 k_cur_colors:
     .long 0xFFFFFFFF, 0xFF00F0FF, 0xFFFF8800, 0xFFFFEA00
-    .long 0xFF4ADE80, 0xFF38BDF8, 0xFFFBBF24
+    .long 0xFF4ADE80, 0xFF38BDF8, 0xFFFBBF24, 0xFFFF3B30
 
 .p2align 2
 // Station xform: O=(24.5, 1.0, 19.0), R=(1,0,0), U=(0,1,0), F=(0,0,1)
@@ -3981,259 +3981,458 @@ _render_hud_and_cursor:
 .Lhud_panel:
     ADD_PAGE x21, x19, OFF_FB
 
-    // Outer border (14, 14, 474, 42)
+    // 1) Top-left Compact Telemetry Card (14, 14, 392, 48)
     mov x0, x21
     mov w1, #14
     mov w2, #14
-    mov w3, #474
-    mov w4, #42
+    mov w3, #392
+    mov w4, #48
     LOAD_U32 w5, 0xFF4A5A70
     bl _render_fill_rect
 
-    // Inner panel (16, 16, 470, 38)
     mov x0, x21
     mov w1, #16
     mov w2, #16
-    mov w3, #470
-    mov w4, #38
-    LOAD_U32 w5, 0xFF1A222E
+    mov w3, #388
+    mov w4, #44
+    LOAD_U32 w5, 0xFF141C27
     bl _render_fill_rect
 
-    // 7 Tool pills (0..6) at x = 22 + k*46, y = 23, w = 40, h = 24
-    mov w22, #0
-    ldr w23, [x20, #ENG_TOOL]
-.Lhud_pills:
-    mov w11, #46
-    mul w1, w22, w11
-    add w1, w1, #22
-    mov w2, #23
-    mov w3, #40
-    mov w4, #24
-    LOAD_U32 w5, 0xFF2C3646
-    cmp w22, w23
-    b.ne 1f
-    adrp x12, k_tool_colors@PAGE
-    add x12, x12, k_tool_colors@PAGEOFF
-    ldr w5, [x12, w22, uxtw #2]
-1:
+    // Money: "$" + ENG_CITY_MONEY at (24, 22)
     mov x0, x21
-    bl _render_fill_rect
-
-    // Draw 3x5 scaled-2x pixel numeral centered in pill (using w24..w26 safely)
-    adrp x12, k_digit_bits@PAGE
-    add x12, x12, k_digit_bits@PAGEOFF
-    ldr w24, [x12, w22, uxtw #2]        // 15-bit glyph
-    mov w11, #46
-    mul w14, w22, w11
-    add w14, w14, #39                   // glyph x0 = pill_x + 17
-    mov w15, #30                        // glyph y0 = 30
-    mov w25, #0                         // row 0..4
-.Lhud_g_row:
-    mov w26, #0                         // col 0..2
-.Lhud_g_col:
-    mov w10, #3
-    mul w10, w25, w10
-    add w10, w10, w26
-    mov w11, #14
-    sub w11, w11, w10
-    lsr w10, w24, w11
-    tbnz w10, #0, 2f
-    b 3f
-2:
-    mov x0, x21
-    lsl w1, w26, #1
-    add w1, w1, w14
-    lsl w2, w25, #1
-    add w2, w2, w15
+    mov w1, #24
+    mov w2, #22
     mov w3, #2
-    mov w4, #2
-    LOAD_U32 w5, 0xFFFFFFFF
-    bl _render_fill_rect
-3:
-    add w26, w26, #1
-    cmp w26, #3
-    b.lt .Lhud_g_col
-    add w25, w25, #1
-    cmp w25, #5
-    b.lt .Lhud_g_row
-
-    add w22, w22, #1
-    cmp w22, #7
-    b.lt .Lhud_pills
-
-    // Speed bar background (348, 20, 130, 7)
+    adrp x4, k_str_dollar@PAGE
+    add x4, x4, k_str_dollar@PAGEOFF
+    LOAD_U32 w5, 0xFF4ADE80
+    bl _render_draw_text
+    mov w1, w0
     mov x0, x21
-    mov w1, #348
+    mov w2, #22
+    mov w3, #2
+    ldr w4, [x20, #ENG_CITY_MONEY]
+    LOAD_U32 w5, 0xFFF8FAFC
+    bl _render_draw_uint
+
+    // Population: "POP " + ENG_CITY_POP at (24, 39)
+    mov x0, x21
+    mov w1, #24
+    mov w2, #39
+    mov w3, #2
+    adrp x4, k_str_pop@PAGE
+    add x4, x4, k_str_pop@PAGEOFF
+    LOAD_U32 w5, 0xFF94A3B8
+    bl _render_draw_text
+    mov w1, w0
+    mov x0, x21
+    mov w2, #39
+    mov w3, #2
+    ldr w4, [x20, #ENG_CITY_POP]
+    LOAD_U32 w5, 0xFF38BDF8
+    bl _render_draw_uint
+
+    // Thrill bar ("T" + 190px bar at y=20)
+    mov x0, x21
+    mov w1, #188
+    mov w2, #19
+    mov w3, #2
+    adrp x4, k_str_t@PAGE
+    add x4, x4, k_str_t@PAGEOFF
+    LOAD_U32 w5, 0xFFF43F5E
+    bl _render_draw_text
+    mov x0, x21
+    mov w1, #202
     mov w2, #20
-    mov w3, #130
-    mov w4, #7
+    mov w3, #190
+    mov w4, #8
     LOAD_U32 w5, 0xFF2C3646
     bl _render_fill_rect
-
-    // Speed fill (proportional to TR_V_FP)
-    ADD_PAGE x10, x19, OFF_TRAIN
-    ldr w11, [x10, #0x04]
-    lsr w3, w11, #13
-    cmp w3, #130
-    mov w12, #130
-    csel w3, w12, w3, gt
-    cbz w3, .Lhud_tbar
-    mov x0, x21
-    mov w1, #348
-    mov w2, #20
-    mov w4, #7
-    LOAD_U32 w5, 0xFF34D399
-    bl _render_fill_rect
-
-.Lhud_tbar:
-    // Thrill (348, 30, 64) + Nausea (414, 30, 64) background
-    mov x0, x21
-    mov w1, #348
-    mov w2, #30
-    mov w3, #130
-    mov w4, #7
-    LOAD_U32 w5, 0xFF2C3646
-    bl _render_fill_rect
-
     ldr w3, [x20, #ENG_CITY_THRILL]
-    mov w12, #64
+    mov w12, #190
     mul w3, w3, w12
     mov w12, #100
     udiv w3, w3, w12
+    mov w12, #190
+    cmp w3, w12
+    csel w3, w12, w3, gt
     cbz w3, .Lhud_nbar
     mov x0, x21
-    mov w1, #348
-    mov w2, #30
-    mov w4, #7
+    mov w1, #202
+    mov w2, #20
+    mov w4, #8
     LOAD_U32 w5, 0xFFF43F5E
     bl _render_fill_rect
 
 .Lhud_nbar:
+    // Nausea bar ("N" + 190px bar at y=33)
+    mov x0, x21
+    mov w1, #188
+    mov w2, #32
+    mov w3, #2
+    adrp x4, k_str_n@PAGE
+    add x4, x4, k_str_n@PAGEOFF
+    LOAD_U32 w5, 0xFFA3E635
+    bl _render_draw_text
+    mov x0, x21
+    mov w1, #202
+    mov w2, #33
+    mov w3, #190
+    mov w4, #8
+    LOAD_U32 w5, 0xFF2C3646
+    bl _render_fill_rect
     ldr w3, [x20, #ENG_CITY_NAUSEA]
-    mov w12, #64
+    mov w12, #190
     mul w3, w3, w12
     mov w12, #100
     udiv w3, w3, w12
+    mov w12, #190
+    cmp w3, w12
+    csel w3, w12, w3, gt
     cbz w3, .Lhud_hbar
     mov x0, x21
-    mov w1, #414
-    mov w2, #30
-    mov w4, #7
+    mov w1, #202
+    mov w2, #33
+    mov w4, #8
     LOAD_U32 w5, 0xFFA3E635
     bl _render_fill_rect
 
 .Lhud_hbar:
-    // Happiness bar (348, 40, 130, 7)
+    // Happiness bar ("H" + 190px bar at y=46)
     mov x0, x21
-    mov w1, #348
-    mov w2, #40
-    mov w3, #130
-    mov w4, #7
+    mov w1, #188
+    mov w2, #45
+    mov w3, #2
+    adrp x4, k_str_h@PAGE
+    add x4, x4, k_str_h@PAGEOFF
+    LOAD_U32 w5, 0xFF38BDF8
+    bl _render_draw_text
+    mov x0, x21
+    mov w1, #202
+    mov w2, #46
+    mov w3, #190
+    mov w4, #8
     LOAD_U32 w5, 0xFF2C3646
     bl _render_fill_rect
-
     ldr w3, [x20, #ENG_CITY_HAPPY]
-    mov w12, #130
+    mov w12, #190
     mul w3, w3, w12
     mov w12, #100
     udiv w3, w3, w12
-    cbz w3, .Lhud_ride_badge
+    mov w12, #190
+    cmp w3, w12
+    csel w3, w12, w3, gt
+    cbz w3, .Lhud_status_pills
     mov x0, x21
-    mov w1, #348
-    mov w2, #40
-    mov w4, #7
+    mov w1, #202
+    mov w2, #46
+    mov w4, #8
     LOAD_U32 w5, 0xFF38BDF8
     bl _render_fill_rect
 
-.Lhud_ride_badge:
-    // Ride Status Badge (x=496, y=14, w=86, h=42)
+.Lhud_status_pills:
+    // 2) Active Ride Name Pill (when riding)
+    ldr w22, [x20, #ENG_RIDE_MODE]
+    cbz w22, .Lhud_chk_pause_pill
+    cmp w22, #5
+    b.gt .Lhud_chk_pause_pill
     mov x0, x21
-    mov w1, #496
+    mov w1, #420
     mov w2, #14
-    mov w3, #86
-    mov w4, #42
+    mov w3, #176
+    mov w4, #34
+    LOAD_U32 w5, 0xFFA855F7
+    bl _render_fill_rect
+    mov x0, x21
+    mov w1, #422
+    mov w2, #16
+    mov w3, #172
+    mov w4, #30
+    LOAD_U32 w5, 0xFF1E1B2E
+    bl _render_fill_rect
+    adrp x12, k_ride_name_ptrs@PAGE
+    add x12, x12, k_ride_name_ptrs@PAGEOFF
+    ldr x4, [x12, w22, uxtw #3]
+    mov x0, x21
+    mov w1, #432
+    mov w2, #26
+    mov w3, #2
+    LOAD_U32 w5, 0xFFF8FAFC
+    bl _render_draw_text
+
+.Lhud_chk_pause_pill:
+    // PAUSED Pill (top-right when paused)
+    ldr w22, [x20, #ENG_PAUSED]
+    cbz w22, .Lhud_dock
+    mov x0, x21
+    mov w1, #900
+    mov w2, #14
+    mov w3, #110
+    mov w4, #34
+    LOAD_U32 w5, 0xFFF59E0B
+    bl _render_fill_rect
+    mov x0, x21
+    mov w1, #902
+    mov w2, #16
+    mov w3, #106
+    mov w4, #30
+    LOAD_U32 w5, 0xFF2B1F0E
+    bl _render_fill_rect
+    mov x0, x21
+    mov w1, #931
+    mov w2, #26
+    mov w3, #2
+    adrp x4, k_str_paused@PAGE
+    add x4, x4, k_str_paused@PAGEOFF
+    LOAD_U32 w5, 0xFFFBBF24
+    bl _render_draw_text
+
+.Lhud_dock:
+    // 3) Bottom-Center Clickable Icon Dock (168, 696, 688, 64)
+    mov x0, x21
+    mov w1, #168
+    mov w2, #696
+    mov w3, #688
+    mov w4, #64
     LOAD_U32 w5, 0xFF4A5A70
     bl _render_fill_rect
 
     mov x0, x21
-    mov w1, #498
-    mov w2, #16
-    mov w3, #82
-    mov w4, #38
-    LOAD_U32 w5, 0xFF1A222E
+    mov w1, #170
+    mov w2, #698
+    mov w3, #684
+    mov w4, #60
+    LOAD_U32 w5, 0xFF141C27
     bl _render_fill_rect
 
-    ldr w22, [x20, #ENG_RIDE_MODE]      // 0..5
-    cmp w22, #5
-    csel w22, wzr, w22, gt
-    adrp x12, k_ride_pill_cols@PAGE
-    add x12, x12, k_ride_pill_cols@PAGEOFF
-    ldr w5, [x12, w22, uxtw #2]
+    // Group dividers between [0]|[1..3]|[4..7]|[8..11]
     mov x0, x21
-    mov w1, #504
-    mov w2, #23
-    mov w3, #70
-    mov w4, #24
-    bl _render_fill_rect
-
-    adrp x12, k_ride_glyphs@PAGE
-    add x12, x12, k_ride_glyphs@PAGEOFF
-    cbnz w22, .Lhud_rb_active
-
-    // Mode 0: centered 'F' glyph at (536, 30)
-    ldr w24, [x12, #0]
-    mov w14, #536
-    mov w15, #30
-    bl .Lhud_draw_glyph
-    b .Lhud_done
-
-.Lhud_rb_active:
-    // Mode 1..5: 'R' glyph at (529, 30) + ride digit '1'..'5' at (543, 30)
-    ldr w24, [x12, #4]                  // 'R'
-    mov w14, #529
-    mov w15, #30
-    bl .Lhud_draw_glyph
-    add w0, w22, #1
-    ldr w24, [x12, w0, uxtw #2]         // '1'..'5'
-    mov w14, #543
-    mov w15, #30
-    bl .Lhud_draw_glyph
-    b .Lhud_done
-
-// Helper (shares _render_hud_and_cursor stack/regs): draw 3x5 2x-scaled glyph w24 at (w14, w15)
-.Lhud_draw_glyph:
-    stp x29, x30, [sp, #-16]!
-    mov w25, #0
-.Lhdg_r:
-    mov w26, #0
-.Lhdg_c:
-    mov w10, #3
-    mul w10, w25, w10
-    add w10, w10, w26
-    mov w11, #14
-    sub w11, w11, w10
-    lsr w10, w24, w11
-    tbnz w10, #0, 1f
-    b 2f
-1:
-    mov x0, x21
-    lsl w1, w26, #1
-    add w1, w1, w14
-    lsl w2, w25, #1
-    add w2, w2, w15
+    mov w1, #231
+    mov w2, #708
     mov w3, #2
-    mov w4, #2
-    LOAD_U32 w5, 0xFFFFFFFF
+    mov w4, #40
+    LOAD_U32 w5, 0xFF334155
     bl _render_fill_rect
+    mov x0, x21
+    mov w1, #399
+    mov w2, #708
+    mov w3, #2
+    mov w4, #40
+    LOAD_U32 w5, 0xFF334155
+    bl _render_fill_rect
+    mov x0, x21
+    mov w1, #623
+    mov w2, #708
+    mov w3, #2
+    mov w4, #40
+    LOAD_U32 w5, 0xFF334155
+    bl _render_fill_rect
+
+    // Render 12 dock buttons i = 0..11 at bx = 180 + i * 56, by = 704
+    mov w22, #0
+.Ldock_loop:
+    mov w11, #56
+    madd w23, w22, w11, wzr
+    add w23, w23, #180                  // bx
+
+    adrp x12, k_dock_colors@PAGE
+    add x12, x12, k_dock_colors@PAGEOFF
+    ldr w26, [x12, w22, uxtw #2]        // accent color
+
+    // Determine active state w24
+    mov w24, #0
+    cmp w22, #7
+    b.gt 1f
+    ldr w10, [x20, #ENG_RIDE_MODE]
+    cbnz w10, 3f
+    ldr w10, [x20, #ENG_TOOL]
+    cmp w10, w22
+    cset w24, eq
+    b 3f
+1:
+    cmp w22, #8
+    b.ne 2f
+    ldr w10, [x20, #ENG_RIDE_MODE]
+    cmp w10, #0
+    cset w24, ne
+    b 3f
 2:
-    add w26, w26, #1
-    cmp w26, #3
-    b.lt .Lhdg_c
-    add w25, w25, #1
-    cmp w25, #5
-    b.lt .Lhdg_r
-    ldp x29, x30, [sp], #16
-    ret
+    cmp w22, #10
+    b.ne 3f
+    ldr w10, [x20, #ENG_PAUSED]
+    cmp w10, #0
+    cset w24, ne
+3:
+    // Determine hover state w25
+    ldr w10, [x20, #ENG_UI_HOVER]
+    cmp w10, w22
+    cset w25, eq
+
+    cbz w24, .Ldock_not_active
+    // Active button: 52x52 accent frame + 48x48 lit dark bg + bottom accent bar
+    mov x0, x21
+    sub w1, w23, #2
+    mov w2, #702
+    mov w3, #52
+    mov w4, #52
+    mov w5, w26
+    bl _render_fill_rect
+
+    mov x0, x21
+    mov w1, w23
+    mov w2, #704
+    mov w3, #48
+    mov w4, #48
+    LOAD_U32 w5, 0xFF273549
+    bl _render_fill_rect
+
+    mov x0, x21
+    add w1, w23, #8
+    mov w2, #746
+    mov w3, #32
+    mov w4, #3
+    mov w5, w26
+    bl _render_fill_rect
+    b .Ldock_draw_icon
+
+.Ldock_not_active:
+    cbz w25, .Ldock_normal
+    // Hovered button
+    mov x0, x21
+    sub w1, w23, #1
+    mov w2, #703
+    mov w3, #50
+    mov w4, #50
+    LOAD_U32 w5, 0xFF94A3B8
+    bl _render_fill_rect
+
+    mov x0, x21
+    mov w1, w23
+    mov w2, #704
+    mov w3, #48
+    mov w4, #48
+    LOAD_U32 w5, 0xFF2D3B4E
+    bl _render_fill_rect
+    b .Ldock_draw_icon
+
+.Ldock_normal:
+    mov x0, x21
+    sub w1, w23, #1
+    mov w2, #703
+    mov w3, #50
+    mov w4, #50
+    LOAD_U32 w5, 0xFF2A3647
+    bl _render_fill_rect
+
+    mov x0, x21
+    mov w1, w23
+    mov w2, #704
+    mov w3, #48
+    mov w4, #48
+    LOAD_U32 w5, 0xFF1E293B
+    bl _render_fill_rect
+
+.Ldock_draw_icon:
+    mov w4, w22
+    cmp w22, #8
+    b.ne 4f
+    ldr w10, [x20, #ENG_RIDE_MODE]
+    mov w11, #12                        // Exit Ride icon
+    cmp w10, #0
+    csel w4, w11, w4, ne
+    b 5f
+4:
+    cmp w22, #10
+    b.ne 5f
+    ldr w10, [x20, #ENG_PAUSED]
+    mov w11, #13                        // Play icon
+    cmp w10, #0
+    csel w4, w11, w4, ne
+5:
+    orr w10, w24, w25
+    LOAD_U32 w5, 0xFFFFFFFF
+    cmp w10, #0
+    csel w5, w5, w26, ne
+    mov x0, x21
+    add w1, w23, #12
+    mov w2, #715
+    mov w3, #3
+    bl _render_draw_icon8x8
+
+    add w22, w22, #1
+    cmp w22, #12
+    b.lt .Ldock_loop
+
+    // 4) Hover Tooltip Banner at y = 664
+    ldr w22, [x20, #ENG_UI_HOVER]
+    cmp w22, #0
+    b.lt .Lhud_done
+    cmp w22, #12
+    b.ge .Lhud_done
+
+    adrp x12, k_dock_tip_ptrs@PAGE
+    add x12, x12, k_dock_tip_ptrs@PAGEOFF
+    ldr x23, [x12, w22, uxtw #3]
+    cmp w22, #8
+    b.ne 6f
+    ldr w10, [x20, #ENG_RIDE_MODE]
+    cbz w10, 7f
+    adrp x23, k_tip_8x@PAGE
+    add x23, x23, k_tip_8x@PAGEOFF
+    b 7f
+6:
+    cmp w22, #10
+    b.ne 7f
+    ldr w10, [x20, #ENG_PAUSED]
+    cbz w10, 7f
+    adrp x23, k_tip_10p@PAGE
+    add x23, x23, k_tip_10p@PAGEOFF
+7:
+    mov w24, #0                         // strlen
+8:
+    ldrb w10, [x23, w24, uxtw]
+    cbz w10, 9f
+    add w24, w24, #1
+    b 8b
+9:
+    lsl w25, w24, #3
+    add w25, w25, #18                   // tw = len * 8 + 18
+    mov w11, #56
+    mul w10, w22, w11
+    add w10, w10, #204                  // button center x = 180 + i*56 + 24
+    lsr w11, w25, #1
+    sub w26, w10, w11                   // tx
+    mov w10, #168
+    cmp w26, w10
+    csel w26, w10, w26, lt
+    mov w10, #856
+    sub w10, w10, w25
+    cmp w26, w10
+    csel w26, w10, w26, gt
+
+    mov x0, x21
+    sub w1, w26, #1
+    mov w2, #663
+    add w3, w25, #2
+    mov w4, #26
+    LOAD_U32 w5, 0xFF64748B
+    bl _render_fill_rect
+
+    mov x0, x21
+    mov w1, w26
+    mov w2, #664
+    mov w3, w25
+    mov w4, #24
+    LOAD_U32 w5, 0xFF0F172A
+    bl _render_fill_rect
+
+    mov x0, x21
+    add w1, w26, #10
+    mov w2, #671
+    mov w3, #2
+    mov x4, x23
+    LOAD_U32 w5, 0xFFF8FAFC
+    bl _render_draw_text
 
 .Lhud_done:
     ldp x25, x26, [sp, #64]
@@ -7439,4 +7638,327 @@ _render_city:
     ldp x21, x22, [sp, #32]
     ldp x19, x20, [sp, #16]
     ldp x29, x30, [sp], #112
+    ret
+
+// ===========================================================================
+// Icon UI & 3x5 Bitmap Font Data + Drawing Helpers
+// ===========================================================================
+.data
+.p2align 3
+k_ui_icons:
+    // 0: Camera / Orbit
+    .byte 0x3C, 0x42, 0x99, 0xBD, 0xBD, 0x99, 0x42, 0x3C
+    // 1: Raise Land
+    .byte 0x18, 0x3C, 0x7E, 0x18, 0x18, 0x18, 0x00, 0xFF
+    // 2: Lower Land
+    .byte 0xFF, 0x00, 0x18, 0x18, 0x18, 0x7E, 0x3C, 0x18
+    // 3: Coaster Track
+    .byte 0x00, 0x3C, 0x42, 0x81, 0xFF, 0x42, 0x42, 0xE7
+    // 4: Residential House (R)
+    .byte 0x18, 0x3C, 0x7E, 0xFF, 0x7E, 0x66, 0x66, 0x7E
+    // 5: Commercial Skyscraper (C)
+    .byte 0x0E, 0x0A, 0x6E, 0x4A, 0x6F, 0x4A, 0x6F, 0x7F
+    // 6: Industrial Factory (I)
+    .byte 0x06, 0x06, 0x26, 0x66, 0xEE, 0xFF, 0xDB, 0xFF
+    // 7: Bulldozer (X)
+    .byte 0xC3, 0xE7, 0x7E, 0x3C, 0x3C, 0x7E, 0xE7, 0xC3
+    // 8: Board Ride POV (coaster car + rider)
+    .byte 0x30, 0x30, 0x79, 0xFF, 0xFF, 0x7E, 0x24, 0x00
+    // 9: Next Ride (>>)
+    .byte 0x00, 0x88, 0xCC, 0xEE, 0xEE, 0xCC, 0x88, 0x00
+    // 10: Pause (||)
+    .byte 0x00, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x00
+    // 11: Reset (circular arrow)
+    .byte 0x3C, 0x46, 0x87, 0x80, 0x81, 0x42, 0x3C, 0x00
+    // 12: Exit Ride (door + arrow)
+    .byte 0xF0, 0x94, 0x9E, 0x9F, 0x9E, 0x94, 0xF0, 0x00
+    // 13: Play (triangle)
+    .byte 0x00, 0x60, 0x78, 0x7E, 0x78, 0x60, 0x00, 0x00
+
+.p2align 1
+k_font3x5:
+    // 0..9
+    .hword 7*4096 + 5*512 + 5*64 + 5*8 + 7
+    .hword 2*4096 + 6*512 + 2*64 + 2*8 + 7
+    .hword 7*4096 + 1*512 + 7*64 + 4*8 + 7
+    .hword 7*4096 + 1*512 + 7*64 + 1*8 + 7
+    .hword 5*4096 + 5*512 + 7*64 + 1*8 + 1
+    .hword 7*4096 + 4*512 + 7*64 + 1*8 + 7
+    .hword 7*4096 + 4*512 + 7*64 + 5*8 + 7
+    .hword 7*4096 + 1*512 + 1*64 + 2*8 + 2
+    .hword 7*4096 + 5*512 + 7*64 + 5*8 + 7
+    .hword 7*4096 + 5*512 + 7*64 + 1*8 + 7
+    // A..Z (10..35)
+    .hword 2*4096 + 5*512 + 7*64 + 5*8 + 5
+    .hword 6*4096 + 5*512 + 6*64 + 5*8 + 6
+    .hword 7*4096 + 4*512 + 4*64 + 4*8 + 7
+    .hword 6*4096 + 5*512 + 5*64 + 5*8 + 6
+    .hword 7*4096 + 4*512 + 6*64 + 4*8 + 7
+    .hword 7*4096 + 4*512 + 6*64 + 4*8 + 4
+    .hword 7*4096 + 4*512 + 5*64 + 5*8 + 7
+    .hword 5*4096 + 5*512 + 7*64 + 5*8 + 5
+    .hword 7*4096 + 2*512 + 2*64 + 2*8 + 7
+    .hword 1*4096 + 1*512 + 1*64 + 5*8 + 7
+    .hword 5*4096 + 5*512 + 6*64 + 5*8 + 5
+    .hword 4*4096 + 4*512 + 4*64 + 4*8 + 7
+    .hword 5*4096 + 7*512 + 7*64 + 5*8 + 5
+    .hword 7*4096 + 5*512 + 5*64 + 5*8 + 5
+    .hword 2*4096 + 5*512 + 5*64 + 5*8 + 2
+    .hword 7*4096 + 5*512 + 7*64 + 4*8 + 4
+    .hword 7*4096 + 5*512 + 5*64 + 7*8 + 1
+    .hword 6*4096 + 5*512 + 6*64 + 5*8 + 5
+    .hword 7*4096 + 4*512 + 7*64 + 1*8 + 7
+    .hword 7*4096 + 2*512 + 2*64 + 2*8 + 2
+    .hword 5*4096 + 5*512 + 5*64 + 5*8 + 7
+    .hword 5*4096 + 5*512 + 5*64 + 2*8 + 2
+    .hword 5*4096 + 5*512 + 7*64 + 7*8 + 5
+    .hword 5*4096 + 5*512 + 2*64 + 5*8 + 5
+    .hword 5*4096 + 5*512 + 2*64 + 2*8 + 2
+    .hword 7*4096 + 1*512 + 2*64 + 4*8 + 7
+    // 36:$  37:+  38:-  39::  40:/
+    .hword 2*4096 + 7*512 + 6*64 + 3*8 + 2
+    .hword 0*4096 + 2*512 + 7*64 + 2*8 + 0
+    .hword 0*4096 + 0*512 + 7*64 + 0*8 + 0
+    .hword 0*4096 + 2*512 + 0*64 + 2*8 + 0
+    .hword 1*4096 + 1*512 + 2*64 + 4*8 + 4
+
+.p2align 2
+k_dock_colors:
+    .long 0xFFE2E8F0, 0xFF38BDF8, 0xFFFB923C, 0xFFFACC15
+    .long 0xFF4ADE80, 0xFF60A5FA, 0xFFFBBF24, 0xFFEF4444
+    .long 0xFFA855F7, 0xFFC084FC, 0xFFF59E0B, 0xFF94A3B8
+
+k_tip_0:    .asciz "CAMERA"
+k_tip_1:    .asciz "RAISE LAND"
+k_tip_2:    .asciz "LOWER LAND"
+k_tip_3:    .asciz "COASTER $250"
+k_tip_4:    .asciz "ZONE RES $100"
+k_tip_5:    .asciz "ZONE COM $150"
+k_tip_6:    .asciz "ZONE IND $150"
+k_tip_7:    .asciz "BULLDOZE +$25"
+k_tip_8:    .asciz "RIDE POV"
+k_tip_8x:   .asciz "EXIT RIDE"
+k_tip_9:    .asciz "NEXT RIDE"
+k_tip_10:   .asciz "PAUSE"
+k_tip_10p:  .asciz "PLAY"
+k_tip_11:   .asciz "RESET PARK"
+
+k_str_free:   .asciz ""
+k_str_r1:     .asciz "COASTER"
+k_str_r2:     .asciz "FERRIS WHEEL"
+k_str_r3:     .asciz "CAROUSEL"
+k_str_r4:     .asciz "VIKING SHIP"
+k_str_r5:     .asciz "DROP TOWER"
+k_str_dollar: .asciz "$"
+k_str_pop:    .asciz "POP "
+k_str_paused: .asciz "PAUSED"
+k_str_t:      .asciz "T"
+k_str_n:      .asciz "N"
+k_str_h:      .asciz "H"
+
+.p2align 3
+k_dock_tip_ptrs:
+    .quad k_tip_0, k_tip_1, k_tip_2, k_tip_3
+    .quad k_tip_4, k_tip_5, k_tip_6, k_tip_7
+    .quad k_tip_8, k_tip_9, k_tip_10, k_tip_11
+
+k_ride_name_ptrs:
+    .quad k_str_free, k_str_r1, k_str_r2, k_str_r3, k_str_r4, k_str_r5
+
+.text
+.p2align 2
+
+// ---------------------------------------------------------------------------
+// void _render_draw_icon8x8(void *fb [x0], int x [w1], int y [w2],
+//                           int scale [w3], int icon_id [w4], uint32_t col [w5])
+// ---------------------------------------------------------------------------
+_render_draw_icon8x8:
+    stp x29, x30, [sp, #-96]!
+    mov x29, sp
+    stp x19, x20, [sp, #16]
+    stp x21, x22, [sp, #32]
+    stp x23, x24, [sp, #48]
+    stp x25, x26, [sp, #64]
+    stp x27, x28, [sp, #80]
+
+    mov x19, x0
+    mov w20, w1
+    mov w21, w2
+    mov w22, w3
+    mov w24, w5
+
+    adrp x23, k_ui_icons@PAGE
+    add x23, x23, k_ui_icons@PAGEOFF
+    add x23, x23, w4, uxtw #3
+
+    mov w25, #0                         // row = 0..7
+.Lico_row:
+    ldrb w26, [x23, w25, uxtw]
+    cbz w26, .Lico_next_row
+    mov w27, #0                         // col = 0..7
+    mov w28, #0x80
+.Lico_col:
+    tst w26, w28
+    b.eq .Lico_next_col
+    mov x0, x19
+    madd w1, w27, w22, w20
+    madd w2, w25, w22, w21
+    mov w3, w22
+    mov w4, w22
+    mov w5, w24
+    bl _render_fill_rect
+.Lico_next_col:
+    lsr w28, w28, #1
+    add w27, w27, #1
+    cmp w27, #8
+    b.lt .Lico_col
+.Lico_next_row:
+    add w25, w25, #1
+    cmp w25, #8
+    b.lt .Lico_row
+
+    ldp x27, x28, [sp, #80]
+    ldp x25, x26, [sp, #64]
+    ldp x23, x24, [sp, #48]
+    ldp x21, x22, [sp, #32]
+    ldp x19, x20, [sp, #16]
+    ldp x29, x30, [sp], #96
+    ret
+
+// ---------------------------------------------------------------------------
+// int _render_draw_text(void *fb [x0], int x [w1], int y [w2],
+//                       int scale [w3], const char *str [x4], uint32_t col [w5])
+// Returns final cur_x in w0.
+// ---------------------------------------------------------------------------
+_render_draw_text:
+    stp x29, x30, [sp, #-96]!
+    mov x29, sp
+    stp x19, x20, [sp, #16]
+    stp x21, x22, [sp, #32]
+    stp x23, x24, [sp, #48]
+    stp x25, x26, [sp, #64]
+    stp x27, x28, [sp, #80]
+
+    mov x19, x0
+    mov w20, w1                         // cur_x
+    mov w21, w2                         // base_y
+    mov w22, w3                         // scale
+    mov x23, x4                         // str
+    mov w24, w5                         // col
+    adrp x26, k_font3x5@PAGE
+    add x26, x26, k_font3x5@PAGEOFF
+
+.Ltxt_loop:
+    ldrb w6, [x23], #1
+    cbz w6, .Ltxt_done
+    cmp w6, #' '
+    b.eq .Ltxt_advance
+    cmp w6, #'0'
+    b.lt .Ltxt_sym
+    cmp w6, #'9'
+    b.gt 1f
+    sub w7, w6, #'0'
+    b .Ltxt_glyph
+1:
+    cmp w6, #'A'
+    b.lt .Ltxt_sym
+    cmp w6, #'Z'
+    b.gt 2f
+    sub w7, w6, #'A'
+    add w7, w7, #10
+    b .Ltxt_glyph
+2:
+    cmp w6, #'a'
+    b.lt .Ltxt_advance
+    cmp w6, #'z'
+    b.gt .Ltxt_advance
+    sub w7, w6, #'a'
+    add w7, w7, #10
+    b .Ltxt_glyph
+.Ltxt_sym:
+    mov w7, #36
+    cmp w6, #'$'
+    b.eq .Ltxt_glyph
+    mov w7, #37
+    cmp w6, #'+'
+    b.eq .Ltxt_glyph
+    mov w7, #38
+    cmp w6, #'-'
+    b.eq .Ltxt_glyph
+    mov w7, #39
+    cmp w6, #':'
+    b.eq .Ltxt_glyph
+    mov w7, #40
+    cmp w6, #'/'
+    b.ne .Ltxt_advance
+
+.Ltxt_glyph:
+    ldrh w25, [x26, w7, uxtw #1]
+    mov w27, #0                         // row = 0..4
+.Ltxt_row:
+    mov w28, #0                         // col = 0..2
+.Ltxt_col:
+    mov w6, #3
+    mul w7, w27, w6
+    add w7, w7, w28
+    mov w8, #14
+    sub w8, w8, w7
+    lsr w9, w25, w8
+    tst w9, #1
+    b.eq .Ltxt_next_bit
+    mov x0, x19
+    madd w1, w28, w22, w20
+    madd w2, w27, w22, w21
+    mov w3, w22
+    mov w4, w22
+    mov w5, w24
+    bl _render_fill_rect
+.Ltxt_next_bit:
+    add w28, w28, #1
+    cmp w28, #3
+    b.lt .Ltxt_col
+    add w27, w27, #1
+    cmp w27, #5
+    b.lt .Ltxt_row
+
+.Ltxt_advance:
+    lsl w7, w22, #2                     // cur_x += scale * 4
+    add w20, w20, w7
+    b .Ltxt_loop
+
+.Ltxt_done:
+    mov w0, w20
+    ldp x27, x28, [sp, #80]
+    ldp x25, x26, [sp, #64]
+    ldp x23, x24, [sp, #48]
+    ldp x21, x22, [sp, #32]
+    ldp x19, x20, [sp, #16]
+    ldp x29, x30, [sp], #96
+    ret
+
+// ---------------------------------------------------------------------------
+// int _render_draw_uint(void *fb [x0], int x [w1], int y [w2],
+//                       int scale [w3], uint32_t val [w4], uint32_t col [w5])
+// Returns final cur_x in w0.
+// ---------------------------------------------------------------------------
+_render_draw_uint:
+    stp x29, x30, [sp, #-32]!
+    mov x29, sp
+
+    add x6, sp, #31                     // end of 16B buf in frame [16..31]
+    strb wzr, [x6]
+    mov w7, #10
+.Ldu_loop:
+    udiv w8, w4, w7
+    msub w9, w8, w7, w4
+    add w9, w9, #'0'
+    sub x6, x6, #1
+    strb w9, [x6]
+    mov w4, w8
+    cbnz w4, .Ldu_loop
+
+    mov x4, x6
+    bl _render_draw_text
+
+    ldp x29, x30, [sp], #32
     ret
