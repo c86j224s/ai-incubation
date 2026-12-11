@@ -79,13 +79,13 @@ k_car_colors:
 
 k_fp_scale:     .float 65536.0
 k_inv_fp:       .float 0.0000152587890625
-k_half_cr:      .float 0.5
 k_clearance:    .float 1.2
 k_eps_len:      .float 0.000001
-k_two:          .float 2.0
-k_three:        .float 3.0
-k_four_cr:      .float 4.0
-k_five:         .float 5.0
+.p2align 4
+k_cr_consts:    .float 0.5, 2.0, 2.5, 1.5
+k_one_f:        .float 1.0
+k_dt_16:        .float 0.0625
+k_dt_8:         .float 0.125
 
 .text
 .p2align 2
@@ -177,16 +177,18 @@ _physics_init:
 
 // ---------------------------------------------------------------------------
 // void _physics_rebuild_track(void *arena [x0])
-// Evaluates closed Catmull-Rom spline into OFF_TRACK_SEGS
+// Evaluates closed Catmull-Rom spline into OFF_TRACK_SEGS (NEON + Horner)
 // ---------------------------------------------------------------------------
 .global _physics_rebuild_track
 _physics_rebuild_track:
-    stp x29, x30, [sp, #-80]!
+    stp x29, x30, [sp, #-112]!
     mov x29, sp
     stp x19, x20, [sp, #16]
     stp x21, x22, [sp, #32]
     stp x23, x24, [sp, #48]
-    stp d8, d9, [sp, #64]
+    stp x25, x26, [sp, #64]
+    stp d8, d9, [sp, #80]
+    stp d10, d11, [sp, #96]
 
     mov x19, x0
     add x20, x19, #OFF_ENGINE
@@ -202,140 +204,131 @@ _physics_rebuild_track:
     mul w23, w21, w22                   // w23 = nsegs
     str w23, [x20, #ENG_NSEGS]
 
-    ADD_PAGE x24, x19, OFF_TRACK_CTRL
-    ADD_PAGE x10, x19, OFF_TRACK_SEGS
+    // Hoist NEON Catmull-Rom constants (v24..v27) & step dt (s29) outside all loops
+    adrp x1, k_cr_consts@PAGE
+    add x1, x1, k_cr_consts@PAGEOFF
+    ldr q0, [x1]
+    dup v24.4s, v0.s[0]                 // 0.5
+    dup v25.4s, v0.s[1]                 // 2.0
+    dup v26.4s, v0.s[2]                 // 2.5
+    dup v27.4s, v0.s[3]                 // 1.5
+    ldr s1, [x1, #20]                   // k_dt_16 = 0.0625
+    ldr s2, [x1, #24]                   // k_dt_8  = 0.125
+    cmp w22, #16
+    fcsel s29, s1, s2, eq               // dt = 1.0 / subdiv
 
-    // Pass 1: sample positions, bank, flags for all nsegs
+    ADD_PAGE x24, x19, OFF_TRACK_CTRL
+    ADD_PAGE x25, x19, OFF_TRACK_SEGS
+
+    // Pass 1a: Evaluate Catmull-Rom spline in 4-wide NEON (x, y, z, bank) using Horner's rule
     mov w11, #0                         // node idx i = 0..nctrl-1
 .Lreb_node_loop:
-    // i0 = (i + nctrl - 1) % nctrl, i1 = i, i2 = (i + 1) % nctrl, i3 = (i + 2) % nctrl
-    add w12, w11, w21
-    sub w12, w12, #1
-    udiv w13, w12, w21
-    msub w12, w13, w21, w12             // i0
+    // Branchless modulo wrapping for i0, i2, i3
+    sub w12, w11, #1
+    sub w1, w21, #1
+    cmp w11, #0
+    csel w12, w1, w12, eq               // i0
 
     add w14, w11, #1
-    udiv w13, w14, w21
-    msub w14, w13, w21, w14             // i2
+    cmp w14, w21
+    csel w14, wzr, w14, ge              // i2
 
-    add w15, w11, #2
-    udiv w13, w15, w21
-    msub w15, w13, w21, w15             // i3
+    add w15, w14, #1
+    cmp w15, w21
+    csel w15, wzr, w15, ge              // i3
 
     lsl w12, w12, #6
-    add x12, x24, w12, uxtw             // P0
+    add x12, x24, w12, uxtw             // &P0
     lsl w13, w11, #6
-    add x13, x24, w13, uxtw             // P1
+    add x13, x24, w13, uxtw             // &P1
     lsl w14, w14, #6
-    add x14, x24, w14, uxtw             // P2
+    add x14, x24, w14, uxtw             // &P2
     lsl w15, w15, #6
-    add x15, x24, w15, uxtw             // P3
+    add x15, x24, w15, uxtw             // &P3
 
     ldr w9, [x13, #16]                  // flags from P1
-    mov w8, #0                          // sub j = 0..subdiv-1
+    ldr q0, [x12]                       // P0 (x, y, z, bank)
+    ldr q1, [x13]                       // P1
+    ldr q2, [x14]                       // P2
+    ldr q3, [x15]                       // P3
+
+    // Hoist pre-halved polynomial coefficients per span: A + t*(B + t*(C + t*D))
+    mov v4.16b, v1.16b                  // A = P1
+    fsub v5.4s, v2.4s, v0.4s
+    fmul v5.4s, v5.4s, v24.4s           // B = 0.5 * (P2 - P0)
+
+    mov v6.16b, v0.16b
+    fmls v6.4s, v1.4s, v26.4s
+    fmla v6.4s, v2.4s, v25.4s
+    fmls v6.4s, v3.4s, v24.4s           // C = P0 - 2.5*P1 + 2.0*P2 - 0.5*P3
+
+    fsub v7.4s, v3.4s, v0.4s
+    fmul v7.4s, v7.4s, v24.4s
+    fsub v16.4s, v1.4s, v2.4s
+    fmla v7.4s, v16.4s, v27.4s          // D = 0.5*(P3 - P0) + 1.5*(P1 - P2)
+
+    fmov s0, wzr                        // t = 0.0 (kept in v0.s[0])
+    mov w8, w22                         // sub countdown = subdiv
 .Lreb_sub_loop:
-    scvtf s0, w8
-    scvtf s1, w22
-    fdiv s8, s0, s1                     // t = j / subdiv
-    fmul s9, s8, s8                     // t2
-    fmul s16, s9, s8                    // t3
+    mov v16.16b, v6.16b
+    fmla v16.4s, v7.4s, v0.s[0]         // C + t*D
+    mov v17.16b, v5.16b
+    fmla v17.4s, v16.4s, v0.s[0]        // B + t*(C + t*D)
+    mov v16.16b, v4.16b
+    fmla v16.4s, v17.4s, v0.s[0]        // A + t*(B + t*(C + t*D))
 
-    adrp x1, k_half_cr@PAGE
-    add x1, x1, k_half_cr@PAGEOFF
-    ldr s17, [x1]                       // 0.5
-    ldr s22, [x1, #12]                  // 2.0
-    ldr s23, [x1, #16]                  // 3.0
-    ldr s24, [x1, #20]                  // 4.0
-    ldr s25, [x1, #24]                  // 5.0
-
-    // Evaluate Catmull-Rom for X, Y, Z, Bank (offsets 0, 4, 8, 12)
-    mul w2, w11, w22
-    add w2, w2, w8                      // seg_idx = i*subdiv + j
-    lsl w2, w2, #6
-    add x2, x10, w2, uxtw               // &SEGS[seg_idx]
-
-    mov w3, #0                          // component 0..3 (x, y, z, bank)
-.Lcr_comp:
-    ldr s0, [x12, w3, uxtw #2]          // p0
-    ldr s1, [x13, w3, uxtw #2]          // p1
-    ldr s2, [x14, w3, uxtw #2]          // p2
-    ldr s3, [x15, w3, uxtw #2]          // p3
-
-    // a = 2*p1
-    fmul s4, s22, s1
-    // b = -p0 + p2
-    fsub s5, s2, s0
-    // c = 2*p0 - 5*p1 + 4*p2 - p3
-    fmul s6, s22, s0
-    fmsub s6, s25, s1, s6
-    fmadd s6, s24, s2, s6
-    fsub s6, s6, s3
-    // d = -p0 + 3*p1 - 3*p2 + p3
-    fsub s7, s3, s0
-    fmadd s7, s23, s1, s7
-    fmsub s7, s23, s2, s7
-
-    // val = 0.5 * (a + b*t + c*t2 + d*t3)
-    fmadd s4, s5, s8, s4
-    fmadd s4, s6, s9, s4
-    fmadd s4, s7, s16, s4
-    fmul s4, s4, s17
-    str s4, [x2, w3, uxtw #2]           // temporary bank stored at +0x0C, overwritten in pass 2 after saving!
-    add w3, w3, #1
-    cmp w3, #4
-    b.lt .Lcr_comp
-
-    // Temporarily save bank at +0x34 and flags at +0x3C
-    ldr s4, [x2, #12]
-    str s4, [x2, #0x34]
-    str w9, [x2, #0x3C]
-
-    // Clamp py >= terrain_height(px, pz) + 1.2
-    stp x2, x8, [sp, #-32]!
-    stp x9, x10, [sp, #16]
-    stp x12, x13, [sp, #-32]!
-    stp x14, x15, [sp, #16]
-    ldr s0, [x2, #0]
-    ldr s1, [x2, #8]
-    mov x0, x19
-    bl _math_terrain_height
-    adrp x1, k_clearance@PAGE
-    add x1, x1, k_clearance@PAGEOFF
-    ldr s1, [x1]
-    fadd s0, s0, s1
-    ldp x14, x15, [sp, #16]
-    ldp x12, x13, [sp], #32
-    ldp x9, x10, [sp, #16]
-    ldp x2, x8, [sp], #32
-    ldr s2, [x2, #4]
-    fmax s2, s2, s0
-    str s2, [x2, #4]
-
-    add w8, w8, #1
-    cmp w8, w22
-    b.lt .Lreb_sub_loop
+    str q16, [x25]                      // px, py, pz (+ scratch bank at +0x0C)
+    umov w1, v16.s[3]
+    str w1, [x25, #0x34]                // stash bank at +0x34 until Pass 2
+    str w9, [x25, #0x3C]                // flags
+    add x25, x25, #64
+    fadd s0, s0, s29                    // t += 1/subdiv
+    subs w8, w8, #1
+    b.ne .Lreb_sub_loop
 
     add w11, w11, #1
     cmp w11, w21
     b.lt .Lreb_node_loop
 
+    // Pass 1b: Clamp py >= terrain_height(px, pz) + 1.2 without inner spills
+    ADD_PAGE x25, x19, OFF_TRACK_SEGS
+    adrp x1, k_clearance@PAGE
+    add x1, x1, k_clearance@PAGEOFF
+    ldr s8, [x1]
+    mov w22, w23
+.Lreb_clamp_loop:
+    ldr s0, [x25, #0]
+    ldr s1, [x25, #8]
+    mov x0, x19
+    bl _math_terrain_height
+    fadd s0, s0, s8
+    ldr s2, [x25, #4]
+    fmax s2, s2, s0
+    str s2, [x25, #4]
+    add x25, x25, #64
+    subs w22, w22, #1
+    b.ne .Lreb_clamp_loop
+
     // Pass 2: compute tangents, banked frames, seg_len_fp, cum_len_fp, slope_sin_fp
     ADD_PAGE x24, x19, OFF_TRACK_SEGS
+    mov x25, x24                        // &seg[k]
+    adrp x1, k_eps_len@PAGE
+    add x1, x1, k_eps_len@PAGEOFF
+    ldr s10, [x1]                       // 1e-6
+    adrp x1, k_one_f@PAGE
+    add x1, x1, k_one_f@PAGEOFF
+    ldr s11, [x1]                       // 1.0
     mov w21, #0                         // cum_len_fp = 0
     mov w22, #0                         // seg idx k = 0..nsegs-1
 .Lreb_pass2:
     add w1, w22, #1
     cmp w1, w23
-    csel w1, wzr, w1, ge                // next = (k + 1) % nsegs
+    add x13, x25, #64
+    csel x13, x24, x13, ge              // &seg[(k + 1) % nsegs]
 
-    lsl w2, w22, #6
-    add x12, x24, w2, uxtw              // seg[k]
-    lsl w3, w1, #6
-    add x13, x24, w3, uxtw              // seg[next]
-
-    ldr s0, [x12, #0]
-    ldr s1, [x12, #4]
-    ldr s2, [x12, #8]
+    ldr s0, [x25, #0]
+    ldr s1, [x25, #4]
+    ldr s2, [x25, #8]
     ldr s3, [x13, #0]
     ldr s4, [x13, #4]
     ldr s5, [x13, #8]
@@ -347,42 +340,36 @@ _physics_rebuild_track:
     fmul s19, s16, s16
     fmadd s19, s17, s17, s19
     fmadd s19, s18, s18, s19
-    adrp x1, k_eps_len@PAGE
-    add x1, x1, k_eps_len@PAGEOFF
-    ldr s20, [x1]
-    fadd s19, s19, s20
+    fadd s19, s19, s10
     fsqrt s19, s19                      // len
 
-    fdiv s16, s16, s19                  // tx
-    fdiv s17, s17, s19                  // ty
-    fdiv s18, s18, s19                  // tz
-    str s16, [x12, #0x0C]
-    str s17, [x12, #0x10]
-    str s18, [x12, #0x14]
+    fdiv s20, s11, s19                  // inv_len = 1.0 / len
+    fmul s16, s16, s20                  // tx
+    fmul s17, s17, s20                  // ty
+    fmul s18, s18, s20                  // tz
+    str s16, [x25, #0x0C]
+    str s17, [x25, #0x10]
+    str s18, [x25, #0x14]
 
-    // Unbanked right0 = normalize(tz, 0, -tx)
+    // Unbanked right0 = normalize(tz, 0, -tx), r0y == 0
     fmul s20, s18, s18
     fmadd s20, s16, s16, s20
-    ldr s21, [x1]
-    fadd s20, s20, s21
+    fadd s20, s20, s10
     fsqrt s20, s20
-    fdiv s21, s18, s20                  // r0x = tz / len_xz
-    fmov s22, wzr                       // r0y = 0
+    fdiv s20, s11, s20                  // inv_xz = 1.0 / len_xz
+    fmul s21, s18, s20                  // r0x = tz * inv_xz
     fneg s23, s16
-    fdiv s23, s23, s20                  // r0z = -tx / len_xz
+    fmul s23, s23, s20                  // r0z = -tx * inv_xz
 
     // up0 = tan x right0
-    // u0x = ty*r0z - tz*r0y = ty*r0z
-    // u0y = tz*r0x - tx*r0z
-    // u0z = tx*r0y - ty*r0x = -ty*r0x
-    fmul s24, s17, s23
+    fmul s24, s17, s23                  // u0x = ty * r0z
     fmul s25, s18, s21
-    fmsub s25, s16, s23, s25
+    fmsub s25, s16, s23, s25            // u0y = tz*r0x - tx*r0z
     fmul s26, s17, s21
-    fneg s26, s26
+    fneg s26, s26                       // u0z = -ty * r0x
 
     // Load saved bank from +0x34 -> s8
-    ldr s8, [x12, #0x34]
+    ldr s8, [x25, #0x34]
     fmov s0, s8
     mov x0, x19
     bl _math_sin_f
@@ -391,40 +378,38 @@ _physics_rebuild_track:
     mov x0, x19
     bl _math_cos_f                      // s0 = cb
 
-    // Recompute pointers x12 since _math_sin/cos_f only clobbers x0..x4, s0..s4 (safe, x12 preserved!)
-    // right = r0 * cb + u0 * sb
+    // right = r0 * cb + u0 * sb (with r0y = 0)
     fmul s1, s21, s0
     fmadd s1, s24, s9, s1
-    fmul s2, s22, s0
-    fmadd s2, s25, s9, s2
+    fmul s2, s25, s9
     fmul s3, s23, s0
     fmadd s3, s26, s9, s3
-    str s1, [x12, #0x18]
-    str s2, [x12, #0x1C]
-    str s3, [x12, #0x20]
+    str s1, [x25, #0x18]
+    str s2, [x25, #0x1C]
+    str s3, [x25, #0x20]
 
-    // up = u0 * cb - r0 * sb
+    // up = u0 * cb - r0 * sb (with r0y = 0)
     fmul s1, s24, s0
     fmsub s1, s21, s9, s1
     fmul s2, s25, s0
-    fmsub s2, s22, s9, s2
     fmul s3, s26, s0
     fmsub s3, s23, s9, s3
-    str s1, [x12, #0x24]
-    str s2, [x12, #0x28]
-    str s3, [x12, #0x2C]
+    str s1, [x25, #0x24]
+    str s2, [x25, #0x28]
+    str s3, [x25, #0x2C]
 
     // seg_len_fp, cum_len_fp, slope_sin_fp
     fcvtzs w4, s19, #16                 // seg_len_fp
     cmp w4, #1
     mov w5, #1
     csel w4, w5, w4, lt
-    str w4, [x12, #0x30]
-    str w21, [x12, #0x34]
+    str w4, [x25, #0x30]
+    str w21, [x25, #0x34]
     add w21, w21, w4
     fcvtzs w5, s17, #16                 // slope_sin_fp = ty * 65536
-    str w5, [x12, #0x38]
+    str w5, [x25, #0x38]
 
+    add x25, x25, #64
     add w22, w22, #1
     cmp w22, w23
     b.lt .Lreb_pass2
@@ -438,11 +423,13 @@ _physics_rebuild_track:
     str s0, [x20, #ENG_TRACK_LEN_F]
 
 .Lreb_done:
-    ldp d8, d9, [sp, #64]
+    ldp d10, d11, [sp, #96]
+    ldp d8, d9, [sp, #80]
+    ldp x25, x26, [sp, #64]
     ldp x23, x24, [sp, #48]
     ldp x21, x22, [sp, #32]
     ldp x19, x20, [sp, #16]
-    ldp x29, x30, [sp], #80
+    ldp x29, x30, [sp], #112
     ret
 
 // ---------------------------------------------------------------------------
@@ -508,17 +495,19 @@ _physics_sample_s:
     scvtf s1, w12
     fdiv s0, s0, s1                     // alpha in [0, 1)
 
-    // Linearly interpolate 12 floats (pos, tan, right, up)
-    mov w11, #0
-.Lsamp_lerp:
-    ldr s1, [x9, w11, uxtw #2]
-    ldr s2, [x10, w11, uxtw #2]
-    fsub s2, s2, s1
-    fmadd s1, s2, s0, s1
-    str s1, [x2, w11, uxtw #2]
-    add w11, w11, #1
-    cmp w11, #12
-    b.lt .Lsamp_lerp
+    // Linearly interpolate 12 floats (pos, tan, right, up) via 3x 4-wide NEON SIMD
+    ldp q1, q2, [x9, #0]
+    ldr q3, [x9, #32]
+    ldp q4, q5, [x10, #0]
+    ldr q6, [x10, #32]
+    fsub v4.4s, v4.4s, v1.4s
+    fsub v5.4s, v5.4s, v2.4s
+    fsub v6.4s, v6.4s, v3.4s
+    fmla v1.4s, v4.4s, v0.s[0]
+    fmla v2.4s, v5.4s, v0.s[0]
+    fmla v3.4s, v6.4s, v0.s[0]
+    stp q1, q2, [x2, #0]
+    str q3, [x2, #32]
 
     ldr w11, [x9, #0x3C]                // flags
     str w11, [x2, #0x30]
@@ -540,9 +529,9 @@ _physics_update_car_poses:
     ADD_PAGE x20, x19, OFF_TRAIN
     ldr w21, [x20, #TR_S_FP]
     mov w22, #0
-    LOAD_U32 w12, CAR_SPACE_FP
 
 .Lupd_car_loop:
+    LOAD_U32 w12, CAR_SPACE_FP
     mul w13, w22, w12
     sub w1, w21, w13                    // s_car = s_fp - i * CAR_SPACE_FP
     lsl w14, w22, #6
